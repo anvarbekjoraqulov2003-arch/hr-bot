@@ -3,6 +3,9 @@ __pycache__/
 *.pyo
 *.pyd
 *.xlsx
+*.pdf
+*.zip
+server_deploy/
 .env.example
 .env
 

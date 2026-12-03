@@ -1,3 +1,4 @@
+import html
 import re
 from aiogram import Router, types, F, Bot
 from aiogram.fsm.context import FSMContext
@@ -19,6 +20,8 @@ from data.constants import (
 )
 from database import add_applicant, get_all_admins_db
 from config import ADMIN_IDS, HR_CHANNEL_ID
+from utils.normalizer import now_tashkent_str
+from utils.analyzer import score_applicant
 
 
 anketa_router = Router()
@@ -62,20 +65,21 @@ def format_progress_bar(pct_str: str) -> str:
     }
     return pct_map.get(pct_str.strip(), pct_str)
 
-def format_summary(data: dict, applicant_id: int = None) -> str:
+def format_summary(data: dict, applicant_id: int = None, submitted_at: str = None) -> str:
     """Anketa xulosasini minimalist va toza ko'rinishda shakllantirish"""
     programs_text = ""
     if data.get("programs"):
         lines = []
         for k, v in data["programs"].items():
             bar = format_progress_bar(str(v))
-            lines.append(f"  • {k}:\n    <code>[{bar}]</code>")
+            lines.append(f"  • {html.escape(str(k))}:\n    <code>[{bar}]</code>")
         programs_text = "\n".join(lines)
     else:
         programs_text = "  <i>Ko'rsatilmadi</i>"
 
     id_line = f" #{applicant_id}" if applicant_id else ""
-    username_str = f"@{data.get('username')}" if data.get("username") else "Mavjud emas"
+    username_str = f"@{html.escape(str(data.get('username')))}" if data.get("username") else "Mavjud emas"
+    date_str = submitted_at or now_tashkent_str(include_time=True)
 
     # Portfolio ko'rinishini shakllantirish
     port_files = data.get("portfolio_files", [])
@@ -83,38 +87,39 @@ def format_summary(data: dict, applicant_id: int = None) -> str:
     if port_files or port_links:
         port_parts = []
         if port_links:
-            port_parts.append("Havolalar:\n" + "\n".join([f"    • {l}" for l in port_links]))
+            port_parts.append("Havolalar:\n" + "\n".join([f"    • {html.escape(str(l))}" for l in port_links]))
         if port_files:
-            file_names = [f.get("file_name", "Fayl") for f in port_files]
+            file_names = [html.escape(str(f.get("file_name", "Fayl"))) for f in port_files]
             port_parts.append(f"{len(port_files)} ta fayl:\n" + "\n".join([f"    • {fn}" for fn in file_names]))
         portfolio_display = "\n  " + "\n  ".join(port_parts)
     else:
-        portfolio_display = data.get("portfolio", "Kiritilmadi")
+        portfolio_display = html.escape(str(data.get("portfolio", "Kiritilmadi")))
 
     summary = (
         f"📄 <b>NOMZOD ANKETASI{id_line}</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"<b>Yo'nalish:</b> {data.get('direction')}\n"
+        f"<b>Yo'nalish:</b> {html.escape(str(data.get('direction')))}\n"
+        f"<b>To'ldirilgan sanasi:</b> {html.escape(date_str)}\n"
         f"<b>Nomzod:</b> {username_str}\n\n"
         f"<b>Shaxsiy ma'lumotlar:</b>\n"
-        f"  • F.I.O: <b>{data.get('full_name')}</b>\n"
-        f"  • Telefon: <code>{data.get('phone')}</code>\n"
-        f"  • Yoshi: {data.get('age_range')}\n"
-        f"  • Hudud: {data.get('region')}\n"
-        f"  • Yashash joyi: {data.get('housing')}\n"
-        f"  • Ma'lumoti: {data.get('education')}\n"
-        f"  • Ish tajribasi: {data.get('experience')}\n\n"
+        f"  • F.I.O: <b>{html.escape(str(data.get('full_name')))}</b>\n"
+        f"  • Telefon: <code>{html.escape(str(data.get('phone')))}</code>\n"
+        f"  • Yoshi: {html.escape(str(data.get('age_range')))}\n"
+        f"  • Hudud: {html.escape(str(data.get('region')))}\n"
+        f"  • Yashash joyi: {html.escape(str(data.get('housing')))}\n"
+        f"  • Ma'lumoti: {html.escape(str(data.get('education')))}\n"
+        f"  • Ish tajribasi: {html.escape(str(data.get('experience')))}\n\n"
         f"<b>Dasturlar va ko'nikmalar:</b>\n"
         f"{programs_text}\n\n"
         f"<b>Tillar:</b>\n"
-        f"  • Rus tili: {data.get('russian_level')}\n"
-        f"  • Ingliz tili: {data.get('english_level')}\n\n"
+        f"  • Rus tili: {html.escape(str(data.get('russian_level')))}\n"
+        f"  • Ingliz tili: {html.escape(str(data.get('english_level')))}\n\n"
         f"<b>Qo'shimcha ma'lumotlar:</b>\n"
-        f"  • Kompyuter: {data.get('device')}\n"
-        f"  • Haydovchilik: {data.get('driving')}\n"
-        f"  • Xizmat safari: {data.get('trip_ready')}\n"
-        f"  • Qo'shimcha ishlash: {data.get('overtime_ready')}\n\n"
-        f"<b>Kutilayotgan maosh:</b> {data.get('expected_salary')}\n"
+        f"  • Kompyuter: {html.escape(str(data.get('device')))}\n"
+        f"  • Haydovchilik: {html.escape(str(data.get('driving')))}\n"
+        f"  • Xizmat safari: {html.escape(str(data.get('trip_ready')))}\n"
+        f"  • Qo'shimcha ishlash: {html.escape(str(data.get('overtime_ready')))}\n\n"
+        f"<b>Kutilayotgan maosh:</b> {html.escape(str(data.get('expected_salary')))}\n"
         f"<b>Portfolio:</b> {portfolio_display}\n"
         f"━━━━━━━━━━━━━━━━━━"
     )
@@ -589,12 +594,22 @@ async def process_confirm(callback: types.CallbackQuery, state: FSMContext, bot:
     await callback.answer("Arizangiz qabul qilindi.")
 
     # HR admin yoki guruhga xabar yuborish
-    summary = format_summary(data, applicant_id=applicant_id)
-    user_mention = f"@{callback.from_user.username}" if callback.from_user.username else f"<a href='tg://user?id={callback.from_user.id}'>{applicant_name}</a>"
+    summary = format_summary(data, applicant_id=applicant_id, submitted_at=now_tashkent_str(include_time=True))
+    scored_payload = dict(data)
+    if isinstance(data.get("programs"), dict):
+        scored_payload["programs_skill"] = ", ".join(f"{k}: {v}" for k, v in data["programs"].items())
+    analysis = score_applicant(scored_payload)["analysis"]
+    analysis_block = (
+        f"\n🤖 <b>BOT TAHLILI:</b> {analysis['tier_emoji']} <b>{analysis['score']}/100</b> ({html.escape(analysis['tier_label'])})\n"
+        f"  • Kuchli: {html.escape(', '.join(analysis['pros'][:3]))}\n"
+        f"  • Tavsiya: <i>{html.escape(analysis['verdict'])}</i>"
+    )
+    user_mention = f"@{html.escape(str(callback.from_user.username))}" if callback.from_user.username else f"<a href='tg://user?id={callback.from_user.id}'>{html.escape(str(applicant_name))}</a>"
     hr_card = (
         f"<b>Yangi ariza kelib tushdi:</b>\n"
         f"Nomzod: {user_mention}\n\n"
         f"{summary}"
+        f"{analysis_block}"
     )
 
     hr_markup = get_hr_decision_keyboard(applicant_id)

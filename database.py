@@ -2,6 +2,69 @@ import json
 import aiosqlite
 from typing import Dict, List, Optional, Any
 from config import DB_PATH
+from utils.normalizer import (
+    normalize_direction,
+    normalize_legacy_text,
+    normalize_phone_e164,
+)
+
+_CLEANABLE_TEXT_FIELDS = (
+    "housing",
+    "education",
+    "experience",
+    "russian_level",
+    "english_level",
+    "device",
+    "driving",
+    "trip_ready",
+    "overtime_ready",
+    "expected_salary",
+)
+
+
+async def normalize_legacy_applicants(db: Optional[aiosqlite.Connection] = None) -> int:
+    """Eski arizalardagi emoji va nomuvofiq yo'nalish/raqamlarni yagona standartga keltirish."""
+    own_conn = db is None
+    if own_conn:
+        db = await aiosqlite.connect(DB_PATH)
+    try:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT * FROM applicants") as cur:
+            rows = await cur.fetchall()
+
+        updated_count = 0
+        for row in rows:
+            app = dict(row)
+            updates: Dict[str, Any] = {}
+
+            clean_dir = normalize_direction(app.get("direction"))
+            if clean_dir != (app.get("direction") or ""):
+                updates["direction"] = clean_dir
+
+            valid_phone = normalize_phone_e164(app.get("phone"))
+            if valid_phone and valid_phone != (app.get("phone") or ""):
+                updates["phone"] = valid_phone
+
+            for field in _CLEANABLE_TEXT_FIELDS:
+                raw_val = app.get(field)
+                if raw_val:
+                    clean_val = normalize_legacy_text(raw_val, default=raw_val)
+                    if clean_val != raw_val:
+                        updates[field] = clean_val
+
+            if updates:
+                set_clause = ", ".join(f"{col} = ?" for col in updates)
+                params = list(updates.values()) + [app["id"]]
+                await db.execute(f"UPDATE applicants SET {set_clause} WHERE id = ?", params)
+                updated_count += 1
+
+        if updated_count:
+            await db.commit()
+        return updated_count
+    finally:
+        if own_conn:
+            await db.close()
+
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
@@ -40,6 +103,7 @@ async def init_db():
             )
         """)
         await db.commit()
+        await normalize_legacy_applicants(db)
 
 
 
@@ -126,14 +190,19 @@ async def get_stats() -> Dict[str, Any]:
             total = (await cur.fetchone())[0]
 
         async with db.execute("SELECT direction, COUNT(*) FROM applicants GROUP BY direction") as cur:
-            by_direction = await cur.fetchall()
+            raw_directions = await cur.fetchall()
+
+        by_direction: Dict[str, int] = {}
+        for raw_dir, cnt in raw_directions:
+            clean_dir = normalize_direction(raw_dir)
+            by_direction[clean_dir] = by_direction.get(clean_dir, 0) + cnt
 
         async with db.execute("SELECT status, COUNT(*) FROM applicants GROUP BY status") as cur:
             by_status = await cur.fetchall()
 
         return {
             "total": total,
-            "by_direction": {row[0]: row[1] for row in by_direction},
+            "by_direction": by_direction,
             "by_status": {row[0]: row[1] for row in by_status}
         }
 
