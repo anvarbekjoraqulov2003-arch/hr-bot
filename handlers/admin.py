@@ -14,7 +14,7 @@ from database import (
 )
 from utils.excel_exporter import export_applicants_to_excel
 from utils.pdf_exporter import export_applicants_to_pdf, export_single_applicant_pdf
-from utils.normalizer import DIRECTION_ORDER
+from utils.normalizer import DIRECTION_ORDER, build_filter_meta, filter_applicants
 from utils.analyzer import (
     analyze_batch_of_5,
     format_batch_analysis_message,
@@ -27,7 +27,8 @@ from keyboards.inline import (
     get_admin_keyboard, get_hr_decision_keyboard,
     get_admins_manage_keyboard, get_cancel_admin_keyboard,
     get_analyze_directions_keyboard, get_analyze_batch_keyboard,
-    get_analyze_detail_keyboard,
+    get_analyze_detail_keyboard, get_query_filter_keyboard,
+    get_cancel_custom_days_keyboard,
 )
 from states.applicant import AdminState
 from handlers.anketa import format_progress_bar
@@ -162,6 +163,223 @@ def _remove_silent(path: str) -> None:
             pass
 
 
+def _compute_stats_from_list(rows: list) -> dict:
+    by_status = {"new": 0, "accepted": 0, "rejected": 0}
+    for r in rows:
+        st = r.get("status") or "new"
+        by_status[st] = by_status.get(st, 0) + 1
+    return {"total": len(rows), "by_status": by_status}
+
+
+def _render_query_filter_view(applicants: list, code: str, st: str, days: int) -> tuple[str, int]:
+    """Tanlangan so'rov va oxirgi N kunlik muddat bo'yicha jonli hisob-kitob matnini yasaydi."""
+    direction = ANALYZE_DIR_CODES.get(code, "ALL")
+    matched = filter_applicants(applicants, direction=direction, status_filter=st, days=days)
+    meta = build_filter_meta(direction=direction, status_filter=st, days=days)
+    new_cnt = sum(1 for a in matched if (a.get("status") or "new") == "new")
+    acc_cnt = sum(1 for a in matched if (a.get("status") or "new") == "accepted")
+    rej_cnt = sum(1 for a in matched if (a.get("status") or "new") == "rejected")
+
+    text = (
+        "🔍 <b>SO'ROV VA MUDDAT BO'YICHA ANIQ MA'LUMOT OLISH</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🎯 <b>Yo'nalish:</b> {html.escape(meta['dir_label'])}\n"
+        f"📌 <b>Holat:</b> {html.escape(meta['status_label'])}\n"
+        f"📅 <b>Muddat:</b> {html.escape(meta['days_label'])}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 <b>Topilgan nomzodlar: {len(matched)} ta</b>\n"
+        f"  • 🟡 Yangi: <b>{new_cnt} ta</b>  |  🟢 Suhbat: <b>{acc_cnt} ta</b>  |  🔴 Rad: <b>{rej_cnt} ta</b>\n\n"
+        "📋 <i>Ro'yxat tartibi: eskilari 1, 2... dan boshlanib, eng yangilari oxirgi raqamda beriladi.</i>\n"
+        "Quyidan kerakli muddat, yo'nalish yoki holatni tanlang va fayl turini bosing:"
+    )
+    return text, len(matched)
+
+
+async def _send_export_bundle(
+    message: types.Message,
+    applicants: list,
+    stats: dict,
+    fmt: str,
+    file_stem: str,
+    filter_info: str,
+    include_empty_directions: bool = True,
+) -> None:
+    """Excel va/yoki PDF fayllarini vaqtinchalik papkada yasab Telegramga yuboradi."""
+    xlsx_path = None
+    pdf_path = None
+    try:
+        if fmt in ("xlsx", "both"):
+            xlsx_path = export_applicants_to_excel(
+                applicants,
+                _temp_export_path(f"{file_stem}.xlsx"),
+                filter_info=filter_info,
+                include_empty_directions=include_empty_directions,
+            )
+            fmt_label = "EXCEL — SO'ROV NATIJASI" if fmt == "xlsx" else "1/2 EXCEL (.xlsx)"
+            await message.answer_document(
+                document=FSInputFile(xlsx_path, filename=f"{file_stem}.xlsx"),
+                caption=_build_export_caption(
+                    stats,
+                    fmt_label,
+                    f"{filter_info}. Eskilaridan (1, 2...) eng yangisiga (oxirgi raqam) tartiblangan.",
+                ),
+                parse_mode="HTML",
+            )
+        if fmt in ("pdf", "both"):
+            pdf_path = export_applicants_to_pdf(
+                applicants,
+                _temp_export_path(f"{file_stem}.pdf"),
+                filter_info=filter_info,
+                include_empty_directions=include_empty_directions,
+            )
+            fmt_label = "PDF REZYUME TO'PLAMI" if fmt == "pdf" else "2/2 PDF (.pdf)"
+            await message.answer_document(
+                document=FSInputFile(pdf_path, filename=f"{file_stem}.pdf"),
+                caption=_build_export_caption(
+                    stats,
+                    fmt_label,
+                    f"{filter_info}. Eskilaridan (1, 2...) eng yangisiga (oxirgi raqam) tartiblangan.",
+                ),
+                parse_mode="HTML",
+            )
+    finally:
+        _remove_silent(xlsx_path)
+        _remove_silent(pdf_path)
+
+
+@admin_router.callback_query(F.data == "flt:menu")
+async def process_query_filter_menu(callback: types.CallbackQuery, state: FSMContext):
+    if not await check_is_admin(callback.from_user.id):
+        await callback.answer("Ruxsat yo'q!", show_alert=True)
+        return
+
+    await state.clear()
+    applicants = await get_all_applicants()
+    if not applicants:
+        await callback.answer("Hozircha arizalar mavjud emas.", show_alert=True)
+        return
+
+    text, _ = _render_query_filter_view(applicants, "all", "all", 0)
+    await callback.message.edit_text(
+        text,
+        parse_mode="HTML",
+        reply_markup=get_query_filter_keyboard("all", "all", 0),
+    )
+    await callback.answer()
+
+
+@admin_router.callback_query(F.data.startswith("flt:v:"))
+async def process_query_filter_view(callback: types.CallbackQuery, state: FSMContext):
+    if not await check_is_admin(callback.from_user.id):
+        await callback.answer("Ruxsat yo'q!", show_alert=True)
+        return
+
+    await state.clear()
+    parts = callback.data.split(":")
+    code = parts[2] if len(parts) > 2 else "all"
+    st = parts[3] if len(parts) > 3 else "all"
+    days = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
+
+    applicants = await get_all_applicants()
+    text, matched_cnt = _render_query_filter_view(applicants, code, st, days)
+    await callback.message.edit_text(
+        text,
+        parse_mode="HTML",
+        reply_markup=get_query_filter_keyboard(code, st, days),
+    )
+    await callback.answer(f"Topildi: {matched_cnt} ta nomzod")
+
+
+@admin_router.callback_query(F.data.startswith("flt:cd:"))
+async def process_query_custom_days_prompt(callback: types.CallbackQuery, state: FSMContext):
+    if not await check_is_admin(callback.from_user.id):
+        await callback.answer("Ruxsat yo'q!", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    code = parts[2] if len(parts) > 2 else "all"
+    st = parts[3] if len(parts) > 3 else "all"
+    prev_days = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
+
+    await state.update_data(flt_code=code, flt_st=st, flt_prev_days=prev_days)
+    await state.set_state(AdminState.waiting_for_custom_days)
+
+    await callback.message.edit_text(
+        "📅 <b>OXIRGI NECHA KUNLIK MA'LUMOT KERAK?</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Iltimos, faqat kun sonini (butun raqam) yozib yuboring.\n\n"
+        "<i>Masalan:</i> <code>2</code>, <code>5</code>, <code>10</code>, <code>45</code> yoki <code>90</code>",
+        parse_mode="HTML",
+        reply_markup=get_cancel_custom_days_keyboard(code, st, prev_days),
+    )
+    await callback.answer()
+
+
+@admin_router.message(AdminState.waiting_for_custom_days)
+async def process_query_custom_days_input(message: types.Message, state: FSMContext):
+    if not await check_is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    code = data.get("flt_code", "all")
+    st = data.get("flt_st", "all")
+    prev_days = int(data.get("flt_prev_days", 0))
+
+    raw_text = (message.text or "").strip()
+    if not raw_text.isdigit() or not (1 <= int(raw_text) <= 3650):
+        await message.answer(
+            "Iltimos, <b>1</b> dan <b>3650</b> gacha bo'lgan butun kun sonini kiriting (masalan: <code>10</code>):",
+            parse_mode="HTML",
+            reply_markup=get_cancel_custom_days_keyboard(code, st, prev_days),
+        )
+        return
+
+    custom_days = int(raw_text)
+    await state.clear()
+
+    applicants = await get_all_applicants()
+    text, _ = _render_query_filter_view(applicants, code, st, custom_days)
+    await message.answer(
+        text,
+        parse_mode="HTML",
+        reply_markup=get_query_filter_keyboard(code, st, custom_days),
+    )
+
+
+@admin_router.callback_query(F.data.startswith("flt:exp:"))
+async def process_filtered_export(callback: types.CallbackQuery):
+    if not await check_is_admin(callback.from_user.id):
+        await callback.answer("Ruxsat yo'q!", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    fmt = parts[2] if len(parts) > 2 else "xlsx"
+    code = parts[3] if len(parts) > 3 else "all"
+    st = parts[4] if len(parts) > 4 else "all"
+    days = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else 0
+
+    direction = ANALYZE_DIR_CODES.get(code, "ALL")
+    applicants = await get_all_applicants()
+    matched = filter_applicants(applicants, direction=direction, status_filter=st, days=days)
+    if not matched:
+        await callback.answer("Ushbu so'rov va muddat bo'yicha nomzod topilmadi!", show_alert=True)
+        return
+
+    await callback.answer("So'rov bo'yicha fayl tayyorlanmoqda... ⏳")
+    meta = build_filter_meta(direction=direction, status_filter=st, days=days)
+    sub_stats = _compute_stats_from_list(matched)
+    await _send_export_bundle(
+        callback.message,
+        matched,
+        sub_stats,
+        fmt,
+        meta["file_stem"],
+        meta["subtitle"],
+        include_empty_directions=(direction == "ALL"),
+    )
+
+
 @admin_router.callback_query(F.data == "admin:excel")
 async def process_export_excel(callback: types.CallbackQuery):
     if not await check_is_admin(callback.from_user.id):
@@ -175,17 +393,16 @@ async def process_export_excel(callback: types.CallbackQuery):
         return
 
     stats = await get_stats()
-    filepath = export_applicants_to_excel(applicants, _temp_export_path("nomzodlar_bazasi.xlsx"))
-    try:
-        caption = _build_export_caption(
-            stats,
-            "EXCEL — YO'NALISHLAR BO'YICHA",
-            "Har bir yo'nalish (Arxitektor, Dizayner, IT, Menejer, Video montajchi) alohida listga ajratilgan va to'ldirilgan sanasi bilan tartiblangan.",
-        )
-        doc = FSInputFile(filepath, filename="Nomzodlar_HR_LUMARC.xlsx")
-        await callback.message.answer_document(document=doc, caption=caption, parse_mode="HTML")
-    finally:
-        _remove_silent(filepath)
+    meta = build_filter_meta("ALL", "all", 0)
+    await _send_export_bundle(
+        callback.message,
+        applicants,
+        stats,
+        "xlsx",
+        "Nomzodlar_HR_LUMARC",
+        meta["subtitle"],
+        include_empty_directions=True,
+    )
 
 
 @admin_router.callback_query(F.data == "admin:pdf")
@@ -201,17 +418,16 @@ async def process_export_pdf(callback: types.CallbackQuery):
         return
 
     stats = await get_stats()
-    filepath = export_applicants_to_pdf(applicants, _temp_export_path("nomzodlar_bazasi.pdf"))
-    try:
-        caption = _build_export_caption(
-            stats,
-            "PDF REZYUME TO'PLAMI",
-            "Umumiy hisobot va har bir yo'nalish bo'yicha alohida sahifalangan dizaynerlik rezyume kartochkalari.",
-        )
-        doc = FSInputFile(filepath, filename="Nomzodlar_HR_LUMARC.pdf")
-        await callback.message.answer_document(document=doc, caption=caption, parse_mode="HTML")
-    finally:
-        _remove_silent(filepath)
+    meta = build_filter_meta("ALL", "all", 0)
+    await _send_export_bundle(
+        callback.message,
+        applicants,
+        stats,
+        "pdf",
+        "Nomzodlar_HR_LUMARC",
+        meta["subtitle"],
+        include_empty_directions=True,
+    )
 
 
 @admin_router.callback_query(F.data == "admin:export_both")
@@ -227,30 +443,16 @@ async def process_export_both(callback: types.CallbackQuery):
         return
 
     stats = await get_stats()
-    xlsx_path = export_applicants_to_excel(applicants, _temp_export_path("nomzodlar_bazasi.xlsx"))
-    pdf_path = export_applicants_to_pdf(applicants, _temp_export_path("nomzodlar_bazasi.pdf"))
-    try:
-        await callback.message.answer_document(
-            document=FSInputFile(xlsx_path, filename="Nomzodlar_HR_LUMARC.xlsx"),
-            caption=_build_export_caption(
-                stats,
-                "1/2 EXCEL (.xlsx)",
-                "Yo'nalishlar bo'yicha alohida listlar, umumiy hisobot va to'ldirilgan sanasi.",
-            ),
-            parse_mode="HTML",
-        )
-        await callback.message.answer_document(
-            document=FSInputFile(pdf_path, filename="Nomzodlar_HR_LUMARC.pdf"),
-            caption=_build_export_caption(
-                stats,
-                "2/2 PDF (.pdf)",
-                "Yo'nalishlar kesimida to'liq rezyume to'plami.",
-            ),
-            parse_mode="HTML",
-        )
-    finally:
-        _remove_silent(xlsx_path)
-        _remove_silent(pdf_path)
+    meta = build_filter_meta("ALL", "all", 0)
+    await _send_export_bundle(
+        callback.message,
+        applicants,
+        stats,
+        "both",
+        "Nomzodlar_HR_LUMARC",
+        meta["subtitle"],
+        include_empty_directions=True,
+    )
 
 
 @admin_router.callback_query(F.data.startswith("admin:app_pdf:"))
@@ -338,26 +540,28 @@ async def process_analyze_menu(callback: types.CallbackQuery):
 
 
 @admin_router.callback_query(F.data.startswith("anl:p:"))
-async def process_analyze_page(callback: types.CallbackQuery):
+async def process_analyze_page(callback: types.CallbackQuery, state: FSMContext):
     if not await check_is_admin(callback.from_user.id):
         await callback.answer("Ruxsat yo'q!", show_alert=True)
         return
 
+    await state.clear()
     parts = callback.data.split(":")
     code = parts[2] if len(parts) > 2 else "all"
     flt = parts[3] if len(parts) > 3 else "all"
     page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
+    days = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else 0
 
     direction = ANALYZE_DIR_CODES.get(code, "ALL")
     dir_title = "Barcha yo'nalishlar" if direction == "ALL" else direction
 
     applicants = await get_all_applicants()
-    ranked = rank_applicants(applicants, direction=direction, status_filter=flt)
+    ranked = rank_applicants(applicants, direction=direction, status_filter=flt, days=days)
     batch_info = analyze_batch_of_5(ranked, page=page, page_size=5)
 
-    text = format_batch_analysis_message(batch_info, dir_title, flt)
+    text = format_batch_analysis_message(batch_info, dir_title, flt, days=days)
     markup = get_analyze_batch_keyboard(
-        batch_info["batch"], code, flt, batch_info["page"], batch_info["total_pages"]
+        batch_info["batch"], code, flt, batch_info["page"], batch_info["total_pages"], days=days
     )
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
     await callback.answer()
@@ -374,6 +578,7 @@ async def process_analyze_detail(callback: types.CallbackQuery):
     code = parts[3] if len(parts) > 3 else "all"
     flt = parts[4] if len(parts) > 4 else "all"
     page = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else 0
+    days = int(parts[6]) if len(parts) > 6 and parts[6].isdigit() else 0
 
     applicant = await get_applicant_by_id(applicant_id)
     if not applicant:
@@ -381,7 +586,7 @@ async def process_analyze_detail(callback: types.CallbackQuery):
         return
 
     card = format_applicant_card(applicant)
-    markup = get_analyze_detail_keyboard(applicant_id, applicant.get("status", "new"), code, flt, page)
+    markup = get_analyze_detail_keyboard(applicant_id, applicant.get("status", "new"), code, flt, page, days=days)
     await callback.message.edit_text(card, parse_mode="HTML", reply_markup=markup)
     await callback.answer()
 

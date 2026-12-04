@@ -1,7 +1,7 @@
 import math
 import os
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -121,6 +121,7 @@ def _build_summary_sheet(
     ordered_dirs: List[str],
     grouped: Dict[str, List[Dict[str, Any]]],
     generated_at: str,
+    filter_info: Optional[str] = None,
 ) -> None:
     ws = wb.active
     ws.title = "Umumiy hisobot"
@@ -145,7 +146,7 @@ def _build_summary_sheet(
     total_cols = len(overview_cols)  # 12 (A..L)
 
     all_items = [item for d in ordered_dirs for item in grouped[d]]
-    all_items.sort(key=lambda x: (x["status_order"], -x["analysis"]["score"], -x["sort_ts"], -(x["id"] or 0)))
+    all_items.sort(key=lambda x: (x["sort_ts"], x["id"] or 0))
 
     total_cnt = len(all_items)
     new_cnt = sum(1 for x in all_items if x["status"] == "new")
@@ -163,7 +164,8 @@ def _build_summary_sheet(
 
     ws.merge_cells("A2:L2")
     sub_cell = ws["A2"]
-    sub_cell.value = f"Shakllantirilgan sana: {generated_at} (Toshkent vaqti)   |   Har bir yo'nalish alohida listlarga ajratilgan va ball bo'yicha tartiblangan"
+    extra_filter = f"   |   {filter_info}" if filter_info else ""
+    sub_cell.value = f"Shakllantirilgan sana: {generated_at} (Toshkent vaqti){extra_filter}   |   Tartib: Eskilar (1, 2...) -> Yangilar (oxiri)"
     sub_cell.font = Font(name=FONT_FAMILY, size=10, italic=True, color="CBD5E1")
     sub_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
     _style_merged_row(ws, 2, 1, total_cols, SLATE_SUB, Border(bottom=MED_SIDE, left=MED_SIDE, right=MED_SIDE))
@@ -298,7 +300,7 @@ def _build_summary_sheet(
 
     # 4. Barcha nomzodlarning yagona umumiy jadvali (A..L)
     ws.merge_cells(start_row=row_cursor, start_column=1, end_row=row_cursor, end_column=total_cols)
-    sec2 = ws.cell(row=row_cursor, column=1, value="BARCHA NOMZODLAR — YAGONA UMUMIY JADVAL (HOLAT VA REYTING BO'YICHA TARTIBLANGAN)")
+    sec2 = ws.cell(row=row_cursor, column=1, value="BARCHA NOMZODLAR — YAGONA UMUMIY JADVAL (ESKISIDAN YANGISIGA TARTIBLANGAN: 1, 2 ... N)")
     sec2.font = Font(name=FONT_FAMILY, size=11, bold=True, color=NAVY_DARK)
     sec2.alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[row_cursor].height = 24
@@ -536,18 +538,25 @@ def _build_direction_sheet(
     ws.freeze_panes = "A5"
 
 
-def export_applicants_to_excel(applicants: List[Dict[str, Any]], filename: str = "nomzodlar.xlsx") -> str:
-    """Har bir yo'nalish uchun alohida listli, reytingli va dizaynerlik uslubidagi Excel hisobotini yaratadi."""
-    ordered_dirs, grouped = group_and_sort_applicants(applicants, include_empty_directions=True)
+def export_applicants_to_excel(
+    applicants: List[Dict[str, Any]],
+    filename: str = "nomzodlar.xlsx",
+    filter_info: Optional[str] = None,
+    include_empty_directions: bool = True,
+) -> str:
+    """Har bir yo'nalish uchun alohida listli, xronologik (eski -> yangi) va dizaynerlik Excel hisobotini yaratadi."""
+    ordered_dirs, grouped = group_and_sort_applicants(
+        applicants, include_empty_directions=include_empty_directions
+    )
     for d in grouped:
         scored = [score_applicant(x) for x in grouped[d]]
-        scored.sort(key=lambda x: (x["status_order"], -x["analysis"]["score"], -x["sort_ts"], -(x["id"] or 0)))
+        scored.sort(key=lambda x: (x["sort_ts"], x["id"] or 0))
         grouped[d] = scored
 
     generated_at = now_tashkent_str(include_time=True)
 
     wb = openpyxl.Workbook()
-    _build_summary_sheet(wb, ordered_dirs, grouped, generated_at)
+    _build_summary_sheet(wb, ordered_dirs, grouped, generated_at, filter_info=filter_info)
     for direction in ordered_dirs:
         _build_direction_sheet(wb, direction, grouped[direction], generated_at)
 

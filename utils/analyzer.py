@@ -1,7 +1,7 @@
 import html
 from typing import Any, Dict, List, Optional, Tuple
 
-from utils.normalizer import DIRECTION_ORDER, normalize_applicant
+from utils.normalizer import DIRECTION_ORDER, filter_applicants, normalize_applicant
 
 # Yo'nalish bo'yicha asosiy (ustuvor) dasturlar kalit so'zlari
 _CORE_TOOL_KEYWORDS: Dict[str, Tuple[str, ...]] = {
@@ -217,18 +217,16 @@ def rank_applicants(
     applicants: List[Dict[str, Any]],
     direction: Optional[str] = None,
     status_filter: str = "all",
+    days: int = 0,
 ) -> List[Dict[str, Any]]:
-    """Nomzodlarni yo'nalish/holat bo'yicha saralab, reyting bo'yicha tartiblaydi."""
-    scored: List[Dict[str, Any]] = []
-    for raw in applicants:
-        item = score_applicant(raw)
-        if direction and direction != "ALL" and item["direction"] != direction:
-            continue
-        if status_filter == "new" and item["status"] != "new":
-            continue
-        if status_filter == "active" and item["status"] == "rejected":
-            continue
-        scored.append(item)
+    """Nomzodlarni yo'nalish/holat/muddat bo'yicha saralab, reyting bo'yicha tartiblaydi."""
+    filtered_raw = filter_applicants(
+        applicants,
+        direction=direction or "ALL",
+        status_filter=status_filter,
+        days=days,
+    )
+    scored = [score_applicant(raw) for raw in filtered_raw]
 
     scored.sort(
         key=lambda x: (
@@ -320,20 +318,24 @@ def format_batch_analysis_message(
     batch_info: Dict[str, Any],
     direction_title: str,
     status_filter: str,
+    days: int = 0,
 ) -> str:
     """5 talik analiz va tavsiyalarni Telegram HTML xabariga chiroyli joylaydi."""
     filter_labels = {
         "all": "Barcha nomzodlar",
         "new": "Faqat ko'rilmagan (Yangi)",
+        "accepted": "Suhbatga taklif qilinganlar",
+        "rejected": "Rad etilganlar",
         "active": "Rad etilmaganlar",
     }
     flt_text = filter_labels.get(status_filter, "Barchasi")
+    days_text = f"Oxirgi {days} kun" if days and days > 0 else "Barcha vaqt"
 
     if not batch_info["batch"]:
         return (
             f"🏆 <b>{html.escape(direction_title.upper())} — TOP ANALIZ</b>\n"
-            f"📌 Filtr: <i>{html.escape(flt_text)}</i>\n\n"
-            "Bu guruhda hozircha nomzodlar mavjud emas."
+            f"📌 Filtr: <i>{html.escape(flt_text)}</i>  •  📅 <i>{html.escape(days_text)}</i>\n\n"
+            "Bu so'rov va muddat bo'yicha nomzodlar topilmadi."
         )
 
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
@@ -342,7 +344,8 @@ def format_batch_analysis_message(
     header = (
         f"🏆 <b>{html.escape(direction_title.upper())} — TOP ANALIZ "
         f"({batch_info['start_rank']}–{batch_info['end_rank']} / {batch_info['total']} ta)</b>\n"
-        f"📌 Filtr: <i>{html.escape(flt_text)}</i>  •  Sahifa: <b>{batch_info['page'] + 1}/{batch_info['total_pages']}</b>\n"
+        f"📌 Filtr: <i>{html.escape(flt_text)}</i>  •  📅 <i>{html.escape(days_text)}</i>  •  "
+        f"Sahifa: <b>{batch_info['page'] + 1}/{batch_info['total_pages']}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"🤖 <b>BOT XULOSASI VA TAVSIYASI:</b>\n"
         f"{batch_info['recommendation_text']}\n"

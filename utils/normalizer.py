@@ -322,7 +322,7 @@ def group_and_sort_applicants(
     applicants: List[Dict[str, Any]],
     include_empty_directions: bool = True,
 ) -> Tuple[List[str], Dict[str, List[Dict[str, Any]]]]:
-    """Nomzodlarni yo'nalishlar bo'yicha ajratib, holat va sana bo'yicha tartiblaydi."""
+    """Nomzodlarni yo'nalishlar bo'yicha ajratib, eskisidan yangisiga qarab (1, 2, 3...) tartiblaydi."""
     normalized = [normalize_applicant(a) for a in applicants]
 
     grouped: Dict[str, List[Dict[str, Any]]] = {}
@@ -334,11 +334,77 @@ def group_and_sort_applicants(
         d = item["direction"]
         grouped.setdefault(d, []).append(item)
 
-    # Har bir yo'nalish ichida: Yangi -> Suhbatga taklif -> Rad etilgan, va eng yangi sana tepada
+    # Xronologik tartib: eskilari 1-2 bo'lib tepada, yangilari oxirgi raqamlarda
     for d in grouped:
-        grouped[d].sort(key=lambda x: (x["status_order"], -x["sort_ts"], -(x["id"] or 0)))
+        grouped[d].sort(key=lambda x: (x["sort_ts"], x["id"] or 0))
 
     ordered_dirs = [d for d in DIRECTION_ORDER if d in grouped]
     extra_dirs = sorted(d for d in grouped if d not in DIRECTION_ORDER)
     ordered_dirs.extend(extra_dirs)
     return ordered_dirs, grouped
+
+
+def filter_applicants(
+    applicants: List[Dict[str, Any]],
+    direction: str = "ALL",
+    status_filter: str = "all",
+    days: int = 0,
+) -> List[Dict[str, Any]]:
+    """Yo'nalish, holat va oxirgi N kunlik muddat bo'yicha aniq saralash (eski -> yangi)."""
+    cutoff_ts: Optional[float] = None
+    if days and days > 0:
+        cutoff_ts = (datetime.now(timezone.utc) - timedelta(days=days)).timestamp()
+
+    matched: List[Dict[str, Any]] = []
+    for raw in applicants:
+        norm = normalize_applicant(raw)
+        if direction and direction != "ALL" and norm["direction"] != direction:
+            continue
+        if status_filter == "new" and norm["status"] != "new":
+            continue
+        elif status_filter == "accepted" and norm["status"] != "accepted":
+            continue
+        elif status_filter == "rejected" and norm["status"] != "rejected":
+            continue
+        elif status_filter == "active" and norm["status"] == "rejected":
+            continue
+        if cutoff_ts is not None and norm["sort_ts"] < cutoff_ts:
+            continue
+        matched.append(raw)
+
+    # Eskilari boshida (1, 2...), yangilari oxirida
+    matched.sort(key=lambda r: (parse_utc_timestamp(r.get("created_at")).timestamp() if parse_utc_timestamp(r.get("created_at")) else 0.0, r.get("id") or 0))
+    return matched
+
+
+def build_filter_meta(direction: str = "ALL", status_filter: str = "all", days: int = 0) -> Dict[str, str]:
+    """Tanlangan so'rov va muddat uchun tushunarli sarlavha hamda fayl nomi yasaydi."""
+    dir_label = "Barcha yo'nalishlar" if direction == "ALL" else direction
+    st_map = {
+        "all": "Hammasi",
+        "new": "Yangi",
+        "accepted": "Suhbatga taklif",
+        "rejected": "Rad etilgan",
+        "active": "Rad etilmaganlar",
+    }
+    st_label = st_map.get(status_filter, "Hammasi")
+
+    if days and days > 0:
+        cutoff_local = (datetime.now(timezone.utc) - timedelta(days=days)).astimezone(TASHKENT_TZ)
+        days_label = f"Oxirgi {days} kunlik ({cutoff_local.strftime('%d.%m.%Y %H:%M')} dan)"
+        days_slug = f"{days}kun"
+    else:
+        days_label = "Barcha vaqt (hamma yozuvlar)"
+        days_slug = "Barchasi"
+
+    dir_slug = "Barchasi" if direction == "ALL" else re.sub(r"[^A-Za-z0-9]+", "_", direction).strip("_")
+    st_slug = "" if status_filter == "all" else f"_{st_map.get(status_filter, status_filter).split()[0]}"
+    file_stem = f"Nomzodlar_{dir_slug}_{days_slug}{st_slug}_LUMARC"
+    subtitle = f"Yo'nalish: {dir_label}  |  Holat: {st_label}  |  Muddat: {days_label}"
+    return {
+        "dir_label": dir_label,
+        "status_label": st_label,
+        "days_label": days_label,
+        "subtitle": subtitle,
+        "file_stem": file_stem,
+    }

@@ -22,4 +22,5 @@ class ApplicantForm(StatesGroup):
 
 class AdminState(StatesGroup):
     waiting_for_admin_id = State()
+    waiting_for_custom_days = State()
 

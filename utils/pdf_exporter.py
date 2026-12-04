@@ -315,10 +315,11 @@ def _build_cover_story(
     ordered_dirs: List[str],
     grouped: Dict[str, List[Dict[str, Any]]],
     generated_at: str,
+    filter_info: Optional[str] = None,
 ) -> List[Any]:
     story: List[Any] = []
     all_items = [item for d in ordered_dirs for item in grouped[d]]
-    all_items.sort(key=lambda x: (x["status_order"], -x["analysis"]["score"], -x["sort_ts"], -(x["id"] or 0)))
+    all_items.sort(key=lambda x: (x["sort_ts"], x["id"] or 0))
 
     total_cnt = len(all_items)
     new_cnt = sum(1 for x in all_items if x["status"] == "new")
@@ -326,10 +327,13 @@ def _build_cover_story(
     rej_cnt = sum(1 for x in all_items if x["status"] == "rejected")
 
     # 1. Hero Banner
+    sub_str = f"Tartib: eskilari 1-2 bo'lib, yangilari oxirida  •  Sana: {generated_at}"
+    if filter_info:
+        sub_str = f"{filter_info}  •  Sana: {generated_at}"
     hero_tbl = Table(
         [
             [Paragraph("LUMARC | HR — NOMZODLAR REZYUME TO'PLAMI", styles["hero_title"])],
-            [Paragraph(f"Yo'nalishlar bo'yicha tartiblangan hisobot  •  Shakllantirilgan sana: {escape(generated_at)}", styles["hero_sub"])],
+            [Paragraph(escape(_sanitize_pdf_text(sub_str)), styles["hero_sub"])],
         ],
         colWidths=[CONTENT_W],
     )
@@ -704,14 +708,21 @@ def _build_direction_section(
     return story
 
 
-def export_applicants_to_pdf(applicants: List[Dict[str, Any]], filename: str = "nomzodlar_bazasi.pdf") -> str:
+def export_applicants_to_pdf(
+    applicants: List[Dict[str, Any]],
+    filename: str = "nomzodlar_bazasi.pdf",
+    filter_info: Optional[str] = None,
+    include_empty_directions: bool = True,
+) -> str:
     """Barcha nomzodlarni yo'nalishlar bo'yicha tartiblangan dizaynerlik PDF hujjatiga chiqaradi."""
     _register_fonts()
     styles = _make_styles()
-    ordered_dirs, grouped = group_and_sort_applicants(applicants, include_empty_directions=True)
+    ordered_dirs, grouped = group_and_sort_applicants(
+        applicants, include_empty_directions=include_empty_directions
+    )
     for d in grouped:
         scored = [score_applicant(x) for x in grouped[d]]
-        scored.sort(key=lambda x: (x["status_order"], -x["analysis"]["score"], -x["sort_ts"], -(x["id"] or 0)))
+        scored.sort(key=lambda x: (x["sort_ts"], x["id"] or 0))
         grouped[d] = scored
     generated_at = now_tashkent_str(include_time=True)
 
@@ -727,7 +738,7 @@ def export_applicants_to_pdf(applicants: List[Dict[str, Any]], filename: str = "
         author="LUMARC HR Bot",
     )
 
-    story = _build_cover_story(styles, ordered_dirs, grouped, generated_at)
+    story = _build_cover_story(styles, ordered_dirs, grouped, generated_at, filter_info=filter_info)
     for direction in ordered_dirs:
         story.extend(_build_direction_section(direction, grouped[direction], styles))
 

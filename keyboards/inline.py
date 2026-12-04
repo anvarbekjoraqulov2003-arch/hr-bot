@@ -148,12 +148,13 @@ def get_confirm_keyboard() -> InlineKeyboardMarkup:
 def get_admin_keyboard() -> InlineKeyboardMarkup:
     """Admin panel tugmalari"""
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔍 So'rov va Muddat bo'yicha olish", callback_data="flt:menu")],
         [InlineKeyboardButton(text="🏆 TOP Analiz va Tavsiya (5 tadan)", callback_data="anl:menu")],
         [
-            InlineKeyboardButton(text="📊 Excel (.xlsx)", callback_data="admin:excel"),
-            InlineKeyboardButton(text="📄 PDF (.pdf)", callback_data="admin:pdf"),
+            InlineKeyboardButton(text="📊 Excel (Hammasi)", callback_data="admin:excel"),
+            InlineKeyboardButton(text="📄 PDF (Hammasi)", callback_data="admin:pdf"),
         ],
-        [InlineKeyboardButton(text="📦 Excel + PDF (Ikkalasi)", callback_data="admin:export_both")],
+        [InlineKeyboardButton(text="📦 Excel + PDF (Hammasi)", callback_data="admin:export_both")],
         [InlineKeyboardButton(text="📋 So'nggi arizalarni ko'rish", callback_data="admin:recent")],
         [InlineKeyboardButton(text="📈 Statistika", callback_data="admin:stats")],
         [InlineKeyboardButton(text="👥 Adminlar boshqaruvi", callback_data="admin:manage_admins")]
@@ -170,21 +171,87 @@ ANALYZE_DIR_CODES = {
 }
 
 
+def get_query_filter_keyboard(code: str, st: str, days: int) -> InlineKeyboardMarkup:
+    """So'rov (yo'nalish + holat) va oxirgi N kunlik muddat tanlash tugmalari."""
+    preset_days = {1, 3, 7, 15, 30, 0}
+
+    def _d_btn(label: str, val: int) -> InlineKeyboardButton:
+        active = days == val
+        return InlineKeyboardButton(
+            text=f"✅ {label}" if active else label,
+            callback_data="noop" if active else f"flt:v:{code}:{st}:{val}",
+        )
+
+    custom_label = f"✅ {days} kun (Boshqa)" if days not in preset_days else "✍️ Boshqa kun"
+
+    def _dir_btn(label: str, c: str) -> InlineKeyboardButton:
+        active = code == c
+        return InlineKeyboardButton(
+            text=f"✅ {label}" if active else label,
+            callback_data="noop" if active else f"flt:v:{c}:{st}:{days}",
+        )
+
+    def _st_btn(label: str, s: str) -> InlineKeyboardButton:
+        active = st == s
+        return InlineKeyboardButton(
+            text=f"✅ {label}" if active else label,
+            callback_data="noop" if active else f"flt:v:{code}:{s}:{days}",
+        )
+
+    return InlineKeyboardMarkup(inline_keyboard=[
+        # 1. Oxirgi necha kunlik
+        [_d_btn("1 kun", 1), _d_btn("3 kun", 3), _d_btn("7 kun", 7), _d_btn("15 kun", 15)],
+        [
+            _d_btn("30 kun", 30),
+            _d_btn("Barchasi", 0),
+            InlineKeyboardButton(text=custom_label, callback_data=f"flt:cd:{code}:{st}:{days}"),
+        ],
+        # 2. Yo'nalish bo'yicha so'rov
+        [_dir_btn("🌟 Barcha yo'nalishlar", "all")],
+        [_dir_btn("🏛 Arxitektor", "arch"), _dir_btn("🎨 Dizayner", "des")],
+        [_dir_btn("💻 IT mutaxassis", "it"), _dir_btn("💼 Menejer", "mgr")],
+        [_dir_btn("🎬 Video montajchi", "vid")],
+        # 3. Holat bo'yicha so'rov
+        [
+            _st_btn("Hammasi", "all"),
+            _st_btn("🟡 Yangi", "new"),
+            _st_btn("🟢 Suhbat", "accepted"),
+            _st_btn("🔴 Rad", "rejected"),
+        ],
+        # 4. Amallar (yuklab olish yoki analiz)
+        [
+            InlineKeyboardButton(text="📊 Excel yuklash", callback_data=f"flt:exp:xlsx:{code}:{st}:{days}"),
+            InlineKeyboardButton(text="📄 PDF yuklash", callback_data=f"flt:exp:pdf:{code}:{st}:{days}"),
+        ],
+        [InlineKeyboardButton(text="📦 Excel + PDF (Ikkalasi)", callback_data=f"flt:exp:both:{code}:{st}:{days}")],
+        [InlineKeyboardButton(text="🏆 Shu so'rovni 5 tadan Analiz", callback_data=f"anl:p:{code}:{st}:0:{days}")],
+        [InlineKeyboardButton(text="🏠 Admin menyu", callback_data="admin:back")],
+    ])
+
+
+def get_cancel_custom_days_keyboard(code: str, st: str, days: int) -> InlineKeyboardMarkup:
+    """Kun sonini kiritishni bekor qilish tugmasi."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔙 Bekor qilish", callback_data=f"flt:v:{code}:{st}:{days}")]
+    ])
+
+
 def get_analyze_directions_keyboard(dir_counts: dict, total: int, new_total: int) -> InlineKeyboardMarkup:
     """5 talik analiz va tavsiya uchun yo'nalish tanlash tugmalari"""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"🌟 Barcha yo'nalishlar ({total} ta)", callback_data="anl:p:all:all:0")],
-        [InlineKeyboardButton(text=f"🟡 Faqat yangi arizalar ({new_total} ta)", callback_data="anl:p:all:new:0")],
+        [InlineKeyboardButton(text="🔍 So'rov va Muddat bo'yicha tanlash", callback_data="flt:menu")],
+        [InlineKeyboardButton(text=f"🌟 Barcha yo'nalishlar ({total} ta)", callback_data="anl:p:all:all:0:0")],
+        [InlineKeyboardButton(text=f"🟡 Faqat yangi arizalar ({new_total} ta)", callback_data="anl:p:all:new:0:0")],
         [
-            InlineKeyboardButton(text=f"🏛 Arxitektor ({dir_counts.get('Arxitektor', 0)})", callback_data="anl:p:arch:all:0"),
-            InlineKeyboardButton(text=f"🎨 Dizayner ({dir_counts.get('Dizayner', 0)})", callback_data="anl:p:des:all:0"),
+            InlineKeyboardButton(text=f"🏛 Arxitektor ({dir_counts.get('Arxitektor', 0)})", callback_data="anl:p:arch:all:0:0"),
+            InlineKeyboardButton(text=f"🎨 Dizayner ({dir_counts.get('Dizayner', 0)})", callback_data="anl:p:des:all:0:0"),
         ],
         [
-            InlineKeyboardButton(text=f"💻 IT ({dir_counts.get('IT mutaxassis', 0)})", callback_data="anl:p:it:all:0"),
-            InlineKeyboardButton(text=f"💼 Menejer ({dir_counts.get('Menejer', 0)})", callback_data="anl:p:mgr:all:0"),
+            InlineKeyboardButton(text=f"💻 IT ({dir_counts.get('IT mutaxassis', 0)})", callback_data="anl:p:it:all:0:0"),
+            InlineKeyboardButton(text=f"💼 Menejer ({dir_counts.get('Menejer', 0)})", callback_data="anl:p:mgr:all:0:0"),
         ],
         [
-            InlineKeyboardButton(text=f"🎬 Video montajchi ({dir_counts.get('Video montajchi', 0)})", callback_data="anl:p:vid:all:0"),
+            InlineKeyboardButton(text=f"🎬 Video montajchi ({dir_counts.get('Video montajchi', 0)})", callback_data="anl:p:vid:all:0:0"),
         ],
         [InlineKeyboardButton(text="🔙 Asosiy menyu", callback_data="admin:back")],
     ])
@@ -196,19 +263,40 @@ def get_analyze_batch_keyboard(
     flt: str,
     page: int,
     total_pages: int,
+    days: int = 0,
 ) -> InlineKeyboardMarkup:
-    """5 tadan ajratilgan analiz sahifasi uchun navigatsiya va tezkor ochish tugmalari"""
+    """5 tadan ajratilgan analiz sahifasi uchun navigatsiya, muddat va tezkor ochish tugmalari"""
     rows = []
 
     # 1. Filtr almashtirish
     rows.append([
         InlineKeyboardButton(
             text="✅ Faqat yangilar" if flt == "new" else "🟡 Faqat yangilar",
-            callback_data="noop" if flt == "new" else f"anl:p:{code}:new:0",
+            callback_data="noop" if flt == "new" else f"anl:p:{code}:new:0:{days}",
         ),
         InlineKeyboardButton(
             text="✅ Hammasi" if flt == "all" else "📋 Hammasi",
-            callback_data="noop" if flt == "all" else f"anl:p:{code}:all:0",
+            callback_data="noop" if flt == "all" else f"anl:p:{code}:all:0:{days}",
+        ),
+    ])
+
+    # 1b. Muddatni tez almashtirish
+    rows.append([
+        InlineKeyboardButton(
+            text="✅ 7 kun" if days == 7 else "7 kun",
+            callback_data="noop" if days == 7 else f"anl:p:{code}:{flt}:0:7",
+        ),
+        InlineKeyboardButton(
+            text="✅ 30 kun" if days == 30 else "30 kun",
+            callback_data="noop" if days == 30 else f"anl:p:{code}:{flt}:0:30",
+        ),
+        InlineKeyboardButton(
+            text="✅ Barchasi" if days == 0 else "Barchasi",
+            callback_data="noop" if days == 0 else f"anl:p:{code}:{flt}:0:0",
+        ),
+        InlineKeyboardButton(
+            text="🔍 Filtr",
+            callback_data=f"flt:v:{code}:{flt}:{days}",
         ),
     ])
 
@@ -217,7 +305,7 @@ def get_analyze_batch_keyboard(
         id_row = [
             InlineKeyboardButton(
                 text=f"#{item['id']}",
-                callback_data=f"anl:d:{item['id']}:{code}:{flt}:{page}",
+                callback_data=f"anl:d:{item['id']}:{code}:{flt}:{page}:{days}",
             )
             for item in batch_items
         ]
@@ -227,10 +315,10 @@ def get_analyze_batch_keyboard(
     if total_pages > 1:
         nav_row = []
         if page > 0:
-            nav_row.append(InlineKeyboardButton(text="⬅️ Oldingi 5 ta", callback_data=f"anl:p:{code}:{flt}:{page - 1}"))
+            nav_row.append(InlineKeyboardButton(text="⬅️ Oldingi 5 ta", callback_data=f"anl:p:{code}:{flt}:{page - 1}:{days}"))
         nav_row.append(InlineKeyboardButton(text=f"📄 {page + 1}/{total_pages}", callback_data="noop"))
         if page < total_pages - 1:
-            nav_row.append(InlineKeyboardButton(text="Keyingi 5 ta ➡️", callback_data=f"anl:p:{code}:{flt}:{page + 1}"))
+            nav_row.append(InlineKeyboardButton(text="Keyingi 5 ta ➡️", callback_data=f"anl:p:{code}:{flt}:{page + 1}:{days}"))
         rows.append(nav_row)
 
     # 4. Qaytish
@@ -247,6 +335,7 @@ def get_analyze_detail_keyboard(
     code: str,
     flt: str,
     page: int,
+    days: int = 0,
 ) -> InlineKeyboardMarkup:
     """Analizdan ochilgan nomzod kartochkasi tugmalari"""
     buttons = []
@@ -256,7 +345,7 @@ def get_analyze_detail_keyboard(
             InlineKeyboardButton(text="❌ Rad etish", callback_data=f"hr_decision:reject:{applicant_id}"),
         ])
     buttons.append([InlineKeyboardButton(text="📄 PDF Rezyume yuklash", callback_data=f"admin:app_pdf:{applicant_id}")])
-    buttons.append([InlineKeyboardButton(text="🔙 5 talik analizga qaytish", callback_data=f"anl:p:{code}:{flt}:{page}")])
+    buttons.append([InlineKeyboardButton(text="🔙 5 talik analizga qaytish", callback_data=f"anl:p:{code}:{flt}:{page}:{days}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 def get_admins_manage_keyboard(admins: list, current_user_id: int) -> InlineKeyboardMarkup:
