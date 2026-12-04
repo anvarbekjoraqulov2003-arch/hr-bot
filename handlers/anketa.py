@@ -20,7 +20,7 @@ from data.constants import (
 )
 from database import add_applicant, get_all_admins_db
 from config import ADMIN_IDS, HR_CHANNEL_ID
-from utils.normalizer import now_tashkent_str
+from utils.normalizer import is_excluded_owner_name, now_tashkent_str
 from utils.analyzer import score_applicant
 
 
@@ -577,7 +577,24 @@ async def process_confirm(callback: types.CallbackQuery, state: FSMContext, bot:
     elif not data.get("portfolio"):
         data["portfolio"] = "Kiritilmadi"
 
+    if is_excluded_owner_name(data.get("full_name", "")):
+        await state.clear()
+        await callback.message.edit_text(
+            "ℹ️ <b>Sinov / Cheklangan F.I.O.:</b>\n\n"
+            "Ushbu ism-familiya test cheklovi ro'yxatida bo'lganligi sababli "
+            "nomzodlar bazasi va umumiy ro'yxatga qo'shilmadi.",
+            parse_mode="HTML",
+        )
+        await callback.answer("Ro'yxatga qo'shilmadi (test cheklovi).")
+        return
+
     applicant_id = await add_applicant(data)
+    if not applicant_id:
+        await state.clear()
+        await callback.message.edit_text("Ma'lumot ro'yxatga qo'shilmadi.", parse_mode="HTML")
+        await callback.answer()
+        return
+
     portfolio_files = list(data.get("portfolio_files", []))
     applicant_name = data.get("full_name", "Nomzod")
 

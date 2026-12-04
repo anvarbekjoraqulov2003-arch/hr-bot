@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -408,3 +409,42 @@ def build_filter_meta(direction: str = "ALL", status_filter: str = "all", days: 
         "subtitle": subtitle,
         "file_stem": file_stem,
     }
+
+
+_CYR_TO_LAT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo",
+    "ж": "j", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "x", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh",
+    "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+    "ў": "o", "қ": "q", "ғ": "g", "ҳ": "h",
+}
+
+
+def _canonical_name_tokens(text: str) -> List[str]:
+    if not text:
+        return []
+    s = str(text).lower().replace("дж", "j").replace("ж", "j")
+    out = []
+    for ch in s:
+        if ch in _CYR_TO_LAT:
+            out.append(_CYR_TO_LAT[ch])
+        else:
+            out.append(ch)
+    s = unicodedata.normalize("NFKD", "".join(out))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    # O'zbekcha tutuq belgilarini (', ‘, ’, ʻ, ʼ, `) olib tashlash
+    s = re.sub(r"['\u2018\u2019\u02bb\u02bc\u02b9ʻ’ʼ`´\-_.]+", "", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return s.split()
+
+
+def is_excluded_owner_name(full_name: str) -> bool:
+    """Faqat Anvar/Anvarbek + Juraqulov/Joraqulov ism-familiyasini (barcha imloda) aniqlaydi.
+    Boshqa familiyali Anvarlar (masalan, Anvar Karimov) qabul qilinadi."""
+    tokens = _canonical_name_tokens(full_name)
+    if len(tokens) < 2:
+        return False
+    has_anvar = any(t in {"anvar", "anvarbek", "anvarjon"} for t in tokens)
+    has_joraqulov = any(re.fullmatch(r"(?:d|zh)?j[ou]r[ao][qk][ui]lov[a]?", t) for t in tokens)
+    return has_anvar and has_joraqulov

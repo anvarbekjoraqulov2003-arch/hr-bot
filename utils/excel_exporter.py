@@ -19,9 +19,11 @@ FONT_FAMILY = "Calibri"
 
 NAVY_DARK = "0F172A"
 SLATE_SUB = "1E293B"
+SLATE_HDR = "334155"
 BORDER_LIGHT = "CBD5E1"
 BORDER_MED = "94A3B8"
 ZEBRA_ALT = "F8FAFC"
+FOOTER_BG = "EEF2F7"
 WHITE = "FFFFFF"
 TEXT_MAIN = "0F172A"
 TEXT_MUTED = "64748B"
@@ -29,31 +31,32 @@ LINK_BLUE = "1D4ED8"
 
 THIN_SIDE = Side(style="thin", color=BORDER_LIGHT)
 MED_SIDE = Side(style="medium", color=NAVY_DARK)
+ACCENT_BOTTOM = Side(style="medium", color=BORDER_MED)
 CELL_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
 
 _DIRECTION_HEADERS = [
     ("№", 6, "center"),
     ("ID", 8, "center"),
     ("To'ldirilgan sanasi", 20, "center"),
-    ("Holat", 21, "center"),
+    ("Holat", 22, "center"),
     ("Ball", 12, "center"),
-    ("F.I.O", 28, "left"),
-    ("Telefon", 25, "center"),
+    ("F.I.O", 29, "left"),
+    ("Telefon", 22, "center"),
     ("Telegram", 23, "center"),
-    ("Dasturlar va darajasi", 42, "left"),
-    ("Ish tajribasi", 24, "left"),
-    ("Ma'lumoti", 33, "left"),
-    ("Yoshi", 16, "center"),
-    ("Hudud", 24, "left"),
+    ("Dasturlar va darajasi", 38, "left"),
+    ("Ish tajribasi", 23, "left"),
+    ("Ma'lumoti", 30, "left"),
+    ("Yoshi", 15, "center"),
+    ("Hudud", 22, "left"),
     ("Yashash joyi", 18, "center"),
     ("Rus tili", 16, "center"),
     ("Ingliz tili", 16, "center"),
-    ("Kompyuter", 26, "left"),
-    ("Haydovchilik", 35, "left"),
-    ("Komandirovka", 27, "left"),
-    ("Qo'shimcha ish", 28, "left"),
-    ("Kutilayotgan maosh", 23, "center"),
-    ("Portfolio / Rezyume", 48, "left"),
+    ("Kompyuter", 24, "left"),
+    ("Haydovchilik", 32, "left"),
+    ("Komandirovka", 26, "left"),
+    ("Qo'shimcha ish", 26, "left"),
+    ("Kutilayotgan maosh", 22, "center"),
+    ("Portfolio / Rezyume", 44, "left"),
     ("Bot tavsiyasi", 42, "left"),
 ]
 
@@ -69,33 +72,42 @@ def _compact_excel_text(text: str) -> str:
     if not text:
         return ""
     lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in str(text).splitlines()]
-    compact = "\n".join(ln for ln in lines if ln)
-    return compact
+    return "\n".join(ln for ln in lines if ln)
 
 
-def _calc_row_height(values: List[Any], col_specs: List[tuple], min_height: int = 28) -> int:
+def _format_programs_multiline(item: Dict[str, Any]) -> str:
+    """Dasturlar ro'yxatini har bir dastur alohida qatorda aniq ko'rinadigan qilib formatlaydi."""
+    prog_list = item.get("programs_list") or []
+    if prog_list:
+        return "\n".join(f"• {name}: {pct_str}" for name, _, pct_str in prog_list)
+    return _compact_excel_text(item.get("programs_display") or "Ko'rsatilmadi")
+
+
+def _calc_row_height(values: List[Any], col_specs: List[tuple], min_height: int = 30) -> int:
     max_lines = 1
     for val, (_, width, align_dir) in zip(values, col_specs):
         text = str(val or "")
         if not text:
             continue
-        # indent=1 chapdan 2-3 belgi joy egallaydi, shuni hisobga olamiz
         pad = 5 if align_dir == "left" else 3
-        effective_w = max(8, width - pad)
+        # Calibri 10pt o'zbek/kirill harflari uchun 0.84 koeffitsient matn kesilishining oldini oladi
+        effective_w = max(8, int((width - pad) * 0.84))
         total_lines = 0
         for line in text.split("\n"):
             total_lines += max(1, math.ceil(len(line) / effective_w))
         if total_lines > max_lines:
             max_lines = total_lines
-    return min(408, max(min_height, max_lines * 15 + 12))
+    return min(408, max(min_height, max_lines * 15 + 14))
 
 
-def _apply_print_setup(ws, landscape: bool = True) -> None:
+def _apply_print_setup(ws, landscape: bool = True, title_rows: Optional[str] = None) -> None:
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE if landscape else ws.ORIENTATION_PORTRAIT
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
+    if title_rows:
+        ws.print_title_rows = title_rows
 
 
 def _style_merged_row(ws, row: int, col_start: int, col_end: int, fill_hex: str, border: Border) -> None:
@@ -127,21 +139,21 @@ def _build_summary_sheet(
     ws.title = "Umumiy hisobot"
     ws.sheet_properties.tabColor = NAVY_DARK
     ws.views.sheetView[0].showGridLines = False
-    _apply_print_setup(ws, landscape=True)
+    _apply_print_setup(ws, landscape=True, title_rows="1:2")
 
     overview_cols = [
         ("№", 6, "center"),
         ("ID", 8, "center"),
         ("To'ldirilgan sanasi", 20, "center"),
-        ("Yo'nalish", 18, "center"),
-        ("Holat", 21, "center"),
-        ("Ball", 14, "center"),
-        ("F.I.O", 28, "left"),
-        ("Telefon", 24, "center"),
-        ("Telegram", 22, "center"),
+        ("Yo'nalish", 19, "center"),
+        ("Holat", 22, "center"),
+        ("Ball", 13, "center"),
+        ("F.I.O", 29, "left"),
+        ("Telefon", 22, "center"),
+        ("Telegram", 23, "center"),
         ("Ish tajribasi", 23, "left"),
-        ("Kutilayotgan maosh", 23, "center"),
-        ("Portfolio / Rezyume", 46, "left"),
+        ("Kutilayotgan maosh", 22, "center"),
+        ("Portfolio / Rezyume", 44, "left"),
     ]
     total_cols = len(overview_cols)  # 12 (A..L)
 
@@ -152,44 +164,51 @@ def _build_summary_sheet(
     new_cnt = sum(1 for x in all_items if x["status"] == "new")
     acc_cnt = sum(1 for x in all_items if x["status"] == "accepted")
     rej_cnt = sum(1 for x in all_items if x["status"] == "rejected")
+    avg_all = round(sum(x["analysis"]["score"] for x in all_items) / total_cnt) if total_cnt else 0
+    top_cnt = sum(1 for x in all_items if x["analysis"]["score"] >= 80)
 
     # 1. Yuqori sarlavha banneri (A1:L2)
     ws.merge_cells("A1:L1")
     title_cell = ws["A1"]
     title_cell.value = "LUMARC | HR — NOMZODLAR BAZASI VA REZYUMELAR HISOBOTI"
-    title_cell.font = Font(name=FONT_FAMILY, size=15, bold=True, color=WHITE)
+    title_cell.font = Font(name=FONT_FAMILY, size=16, bold=True, color=WHITE)
     title_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
     _style_merged_row(ws, 1, 1, total_cols, NAVY_DARK, Border(top=MED_SIDE, left=MED_SIDE, right=MED_SIDE))
-    ws.row_dimensions[1].height = 36
+    ws.row_dimensions[1].height = 38
 
     ws.merge_cells("A2:L2")
     sub_cell = ws["A2"]
     extra_filter = f"   |   {filter_info}" if filter_info else ""
-    sub_cell.value = f"Shakllantirilgan sana: {generated_at} (Toshkent vaqti){extra_filter}   |   Tartib: Eskilar (1, 2...) -> Yangilar (oxiri)"
-    sub_cell.font = Font(name=FONT_FAMILY, size=10, italic=True, color="CBD5E1")
+    sub_cell.value = (
+        f"Shakllantirilgan sana: {generated_at} (Toshkent vaqti){extra_filter}   |   "
+        "Tartib: Eskilar (1, 2...) -> Yangilar (oxiri)"
+    )
+    sub_cell.font = Font(name=FONT_FAMILY, size=10, italic=True, color="E2E8F0")
     sub_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
     _style_merged_row(ws, 2, 1, total_cols, SLATE_SUB, Border(bottom=MED_SIDE, left=MED_SIDE, right=MED_SIDE))
-    ws.row_dimensions[2].height = 24
+    ws.row_dimensions[2].height = 25
     ws.row_dimensions[3].height = 10
 
-    # 2. 4 ta teng taqsimlangan KPI kartochkalar (A..C, D..F, G..I, J..L)
+    # 2. 6 ta teng taqsimlangan KPI kartochka (2 ustundan: A:B, C:D, E:F, G:H, I:J, K:L)
     kpi_specs = [
-        (1, 3, "JAMI NOMZODLAR", total_cnt, "EFF6FF", "1E3A8A", "93C5FD"),
-        (4, 6, "YANGI ARIZALAR", new_cnt, "FEF3C7", "92400E", "FCD34D"),
-        (7, 9, "SUHBATGA TAKLIF", acc_cnt, "D1FAE5", "065F46", "6EE7B7"),
-        (10, 12, "RAD ETILGANLAR", rej_cnt, "FEE2E2", "991B1B", "FCA5A5"),
+        (1, 2, "JAMI NOMZODLAR", f"{total_cnt} ta", "EFF6FF", "1E3A8A", "93C5FD"),
+        (3, 4, "YANGI ARIZALAR", f"{new_cnt} ta", "FEF3C7", "92400E", "FCD34D"),
+        (5, 6, "SUHBATGA TAKLIF", f"{acc_cnt} ta", "D1FAE5", "065F46", "6EE7B7"),
+        (7, 8, "RAD ETILGANLAR", f"{rej_cnt} ta", "FEE2E2", "991B1B", "FCA5A5"),
+        (9, 10, "O'RTACHA BALL", f"{avg_all}/100", "F3E8FF", "5B21B6", "C4B5FD"),
+        (11, 12, "TOP NOMZOD (80+)", f"{top_cnt} ta", "ECFEFF", "0F766E", "67E8F9"),
     ]
-    ws.row_dimensions[4].height = 21
-    ws.row_dimensions[5].height = 32
-    for col_s, col_e, label, val, bg_hex, fg_hex, bdr_hex in kpi_specs:
+    ws.row_dimensions[4].height = 22
+    ws.row_dimensions[5].height = 34
+    for col_s, col_e, label, val_str, bg_hex, fg_hex, bdr_hex in kpi_specs:
         ws.merge_cells(start_row=4, start_column=col_s, end_row=4, end_column=col_e)
         ws.merge_cells(start_row=5, start_column=col_s, end_row=5, end_column=col_e)
         top_c = ws.cell(row=4, column=col_s, value=label)
-        top_c.font = Font(name=FONT_FAMILY, size=9.5, bold=True, color=fg_hex)
+        top_c.font = Font(name=FONT_FAMILY, size=9, bold=True, color=fg_hex)
         top_c.alignment = Alignment(horizontal="center", vertical="center")
 
-        val_c = ws.cell(row=5, column=col_s, value=f"{val} ta")
-        val_c.font = Font(name=FONT_FAMILY, size=16, bold=True, color=fg_hex)
+        val_c = ws.cell(row=5, column=col_s, value=val_str)
+        val_c.font = Font(name=FONT_FAMILY, size=15, bold=True, color=fg_hex)
         val_c.alignment = Alignment(horizontal="center", vertical="center")
 
         side_c = Side(style="thin", color=bdr_hex)
@@ -213,21 +232,21 @@ def _build_summary_sheet(
 
     ws.row_dimensions[6].height = 12
 
-    # 3. Yo'nalishlar bo'yicha taqsimot jadvali (to'liq A..L kenglikda, birlashtirilgan ustunlar bilan)
+    # 3. Yo'nalishlar bo'yicha taqsimot jadvali (A..L)
     ws.merge_cells("A7:L7")
     sec1 = ws["A7"]
     sec1.value = "YO'NALISHLAR BO'YICHA TAQSIMOT VA ENG ZO'R NOMZODLAR (BOT TAVSIYASI)"
     sec1.font = Font(name=FONT_FAMILY, size=11, bold=True, color=NAVY_DARK)
-    sec1.alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[7].height = 24
+    sec1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    _style_merged_row(ws, 7, 1, total_cols, FOOTER_BG, Border(top=THIN_SIDE, bottom=ACCENT_BOTTOM, left=THIN_SIDE, right=THIN_SIDE))
+    ws.row_dimensions[7].height = 26
 
-    # Ustun guruhlari: A:C=Yo'nalish(34), D=Jami(18), E=Yangi(21), F=Suhbatga(14), G=Rad(28), H:K=Eng zo'ri(92), L=List(46)
     dir_col_groups = [
         (1, 3, "Yo'nalish", "left"),
         (4, 4, "Jami", "center"),
         (5, 5, "Yangi", "center"),
         (6, 6, "Suhbatga", "center"),
-        (7, 7, "Rad etilgan", "center"),
+        (7, 7, "O'rtacha ball", "center"),
         (8, 11, "Eng zo'r nomzod (Bot tavsiyasi)", "left"),
         (12, 12, "Alohida list", "center"),
     ]
@@ -249,12 +268,12 @@ def _build_summary_sheet(
         theme = DIRECTION_THEMES.get(d, DIRECTION_THEMES["Boshqa"])
         d_new = sum(1 for x in items if x["status"] == "new")
         d_acc = sum(1 for x in items if x["status"] == "accepted")
-        d_rej = sum(1 for x in items if x["status"] == "rejected")
+        d_avg = round(sum(x["analysis"]["score"] for x in items) / len(items)) if items else 0
         sheet_title = _safe_sheet_title(theme["tab_title"] if d in DIRECTION_THEMES else d)
 
         if items:
             best_item = max(items, key=lambda x: (x["analysis"]["score"], x["analysis"]["avg_skill_pct"], x["sort_ts"]))
-            best_str = f"🏆 #{best_item['id']} {best_item['full_name']} ({best_item['analysis']['score']}/100) — {best_item['expected_salary']}"
+            best_str = f"★ #{best_item['id']} {best_item['full_name']} ({best_item['analysis']['score']}/100) — {best_item['expected_salary']}"
         else:
             best_str = "Hozircha nomzod yo'q"
 
@@ -263,11 +282,11 @@ def _build_summary_sheet(
             (4, 4, len(items), "center"),
             (5, 5, d_new, "center"),
             (6, 6, d_acc, "center"),
-            (7, 7, d_rej, "center"),
+            (7, 7, f"{d_avg}/100" if items else "—", "center"),
             (8, 11, best_str, "left"),
-            (12, 12, "Listni ochish ->", "center"),
+            (12, 12, "📑 Listga o'tish ->", "center"),
         ]
-        ws.row_dimensions[row_cursor].height = 26
+        ws.row_dimensions[row_cursor].height = 27
         for cs, ce, val, align_d in group_vals:
             if ce > cs:
                 ws.merge_cells(start_row=row_cursor, start_column=cs, end_row=row_cursor, end_column=ce)
@@ -278,9 +297,13 @@ def _build_summary_sheet(
                 fill_hex = theme["light"]
                 c.font = Font(name=FONT_FAMILY, size=10, bold=True, color=theme["accent"])
             elif cs == 12:
-                fill_hex = WHITE
+                fill_hex = theme["light"]
                 c.font = Font(name=FONT_FAMILY, size=10, bold=True, color=LINK_BLUE, underline="single")
                 c.hyperlink = f"#'{sheet_title}'!A1"
+            elif cs == 7 and items:
+                sc_bg, sc_fg = _score_style(d_avg)
+                fill_hex = sc_bg
+                c.font = Font(name=FONT_FAMILY, size=10, bold=True, color=sc_fg)
             elif cs == 8:
                 fill_hex = WHITE
                 c.font = Font(name=FONT_FAMILY, size=10, bold=bool(items), color=TEXT_MAIN if items else TEXT_MUTED)
@@ -295,15 +318,42 @@ def _build_summary_sheet(
 
         row_cursor += 1
 
+    # Yo'nalishlar jadvali yakuniy JAMI qatori
+    ws.row_dimensions[row_cursor].height = 26
+    total_row_vals = [
+        (1, 3, "JAMI (BARCHA YO'NALISHLAR)", "left"),
+        (4, 4, total_cnt, "center"),
+        (5, 5, new_cnt, "center"),
+        (6, 6, acc_cnt, "center"),
+        (7, 7, f"{avg_all}/100" if total_cnt else "—", "center"),
+        (8, 12, f"Rad etilgan: {rej_cnt} ta   |   TOP (80+): {top_cnt} ta", "left"),
+    ]
+    for cs, ce, val, align_d in total_row_vals:
+        if ce > cs:
+            ws.merge_cells(start_row=row_cursor, start_column=cs, end_row=row_cursor, end_column=ce)
+        c = ws.cell(row=row_cursor, column=cs, value=val)
+        c.font = Font(name=FONT_FAMILY, size=10, bold=True, color=NAVY_DARK)
+        c.alignment = Alignment(horizontal=align_d, vertical="center", indent=1 if align_d == "left" else 0)
+        for ci in range(cs, ce + 1):
+            cm = ws.cell(row=row_cursor, column=ci)
+            cm.fill = PatternFill("solid", fgColor=FOOTER_BG)
+            cm.border = Border(left=THIN_SIDE, right=THIN_SIDE, top=ACCENT_BOTTOM, bottom=ACCENT_BOTTOM)
     row_cursor += 1
-    ws.row_dimensions[row_cursor - 1].height = 14
+
+    ws.row_dimensions[row_cursor].height = 14
+    row_cursor += 1
 
     # 4. Barcha nomzodlarning yagona umumiy jadvali (A..L)
     ws.merge_cells(start_row=row_cursor, start_column=1, end_row=row_cursor, end_column=total_cols)
-    sec2 = ws.cell(row=row_cursor, column=1, value="BARCHA NOMZODLAR — YAGONA UMUMIY JADVAL (ESKISIDAN YANGISIGA TARTIBLANGAN: 1, 2 ... N)")
+    sec2 = ws.cell(
+        row=row_cursor,
+        column=1,
+        value="BARCHA NOMZODLAR — YAGONA UMUMIY JADVAL (ESKISIDAN YANGISIGA TARTIBLANGAN: 1, 2 ... N)",
+    )
     sec2.font = Font(name=FONT_FAMILY, size=11, bold=True, color=NAVY_DARK)
-    sec2.alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[row_cursor].height = 24
+    sec2.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    _style_merged_row(ws, row_cursor, 1, total_cols, FOOTER_BG, Border(top=THIN_SIDE, bottom=ACCENT_BOTTOM, left=THIN_SIDE, right=THIN_SIDE))
+    ws.row_dimensions[row_cursor].height = 26
     row_cursor += 1
 
     header_row = row_cursor
@@ -364,7 +414,13 @@ def _build_summary_sheet(
                 c.number_format = "@"
                 c.fill = PatternFill("solid", fgColor=zebra_bg)
                 is_missing = item["phone_display"].startswith("Raqam yo'q") or item["phone_display"] == "Kiritilmagan"
-                c.font = Font(name=FONT_FAMILY, size=10, color="991B1B" if is_missing else TEXT_MAIN)
+                c.font = Font(name=FONT_FAMILY, size=10, bold=True, color="991B1B" if is_missing else TEXT_MAIN)
+            elif col_i == 9 and item["username"]:
+                c.fill = PatternFill("solid", fgColor=zebra_bg)
+                c.font = Font(name=FONT_FAMILY, size=10, color=LINK_BLUE)
+            elif col_i == 11:
+                c.fill = PatternFill("solid", fgColor=zebra_bg)
+                c.font = Font(name=FONT_FAMILY, size=10, bold=True, color="065F46")
             elif col_i == 12 and item["portfolio_url"]:
                 c.fill = PatternFill("solid", fgColor=zebra_bg)
                 c.font = Font(name=FONT_FAMILY, size=10, color=LINK_BLUE, underline="single")
@@ -372,7 +428,7 @@ def _build_summary_sheet(
             else:
                 c.fill = PatternFill("solid", fgColor=zebra_bg)
                 c.font = Font(name=FONT_FAMILY, size=10, color=TEXT_MUTED if col_i in (2, 3) else TEXT_MAIN)
-        ws.row_dimensions[row_cursor].height = _calc_row_height(row_vals, overview_cols, min_height=28)
+        ws.row_dimensions[row_cursor].height = _calc_row_height(row_vals, overview_cols, min_height=30)
         row_cursor += 1
 
     ws.auto_filter.ref = f"A{header_row}:L{max(header_row, row_cursor - 1)}"
@@ -390,41 +446,48 @@ def _build_direction_sheet(
     sheet_title = _safe_sheet_title(theme["tab_title"] if direction in DIRECTION_THEMES else direction)
     ws = wb.create_sheet(title=sheet_title)
     ws.sheet_properties.tabColor = theme["accent"]
-    ws.views.sheetView[0].showGridLines = True
-    _apply_print_setup(ws, landscape=True)
+    ws.views.sheetView[0].showGridLines = False
+    _apply_print_setup(ws, landscape=True, title_rows="1:4")
 
     total_col = len(_DIRECTION_HEADERS)
     last_col_letter = get_column_letter(total_col)
 
-    # 1. Yuqori Banner (Row 1) + Umumiy hisobotga qaytish havolasi
+    # 1. Yuqori Banner (Row 1) + Umumiy hisobotga qaytish tugma-havolasi
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=total_col - 2)
     banner = ws.cell(row=1, column=1, value=f"LUMARC | HR — {direction.upper()} NOMZODLARI")
-    banner.font = Font(name=FONT_FAMILY, size=14, bold=True, color=WHITE)
+    banner.font = Font(name=FONT_FAMILY, size=15, bold=True, color=WHITE)
     banner.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    _style_merged_row(ws, 1, 1, total_col - 2, theme["accent"], Border(top=MED_SIDE, left=MED_SIDE))
 
     ws.merge_cells(start_row=1, start_column=total_col - 1, end_row=1, end_column=total_col)
     back_cell = ws.cell(row=1, column=total_col - 1, value="<- Umumiy hisobotga qaytish")
-    back_cell.font = Font(name=FONT_FAMILY, size=10, bold=True, color=WHITE, underline="single")
+    back_cell.font = Font(name=FONT_FAMILY, size=10, bold=True, color=theme["accent"], underline="single")
     back_cell.alignment = Alignment(horizontal="center", vertical="center")
     back_cell.hyperlink = "#'Umumiy hisobot'!A1"
-    _style_merged_row(ws, 1, 1, total_col, theme["accent"], Border(top=MED_SIDE))
-    ws.row_dimensions[1].height = 34
+    _style_merged_row(
+        ws, 1, total_col - 1, total_col, theme["light"],
+        Border(top=MED_SIDE, right=MED_SIDE, left=THIN_SIDE, bottom=THIN_SIDE),
+    )
+    ws.row_dimensions[1].height = 36
 
-    # 2. Statistik qator (Row 2)
+    # 2. Statistik tasma (Row 2)
     new_cnt = sum(1 for x in items if x["status"] == "new")
     acc_cnt = sum(1 for x in items if x["status"] == "accepted")
     rej_cnt = sum(1 for x in items if x["status"] == "rejected")
+    avg_sc = round(sum(x["analysis"]["score"] for x in items) / len(items)) if items else 0
+    top_sc = sum(1 for x in items if x["analysis"]["score"] >= 80)
+
     ws.merge_cells(f"A2:{last_col_letter}2")
     sub = ws["A2"]
     sub.value = (
-        f"Jami: {len(items)} ta   |   Yangi: {new_cnt} ta   |   "
-        f"Suhbatga taklif: {acc_cnt} ta   |   Rad etilgan: {rej_cnt} ta   |   "
-        f"Hisobot sanasi: {generated_at}"
+        f"Jami: {len(items)} ta   |   Yangi: {new_cnt} ta   |   Suhbatga: {acc_cnt} ta   |   "
+        f"Rad: {rej_cnt} ta   |   O'rtacha ball: {avg_sc}/100   |   TOP (80+): {top_sc} ta   |   "
+        f"Tartib: Eskilar (1, 2...) -> Yangilar   |   Sana: {generated_at}"
     )
     sub.font = Font(name=FONT_FAMILY, size=10, bold=True, color=theme["accent"])
     sub.alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    _style_merged_row(ws, 2, 1, total_col, theme["light"], Border(bottom=THIN_SIDE))
-    ws.row_dimensions[2].height = 24
+    _style_merged_row(ws, 2, 1, total_col, theme["light"], Border(bottom=THIN_SIDE, left=MED_SIDE, right=MED_SIDE))
+    ws.row_dimensions[2].height = 25
 
     ws.row_dimensions[3].height = 8
 
@@ -432,9 +495,9 @@ def _build_direction_sheet(
     header_row = 4
     ws.row_dimensions[header_row].height = 34
     header_border = Border(
-        left=Side(style="thin", color=SLATE_SUB),
-        right=Side(style="thin", color=SLATE_SUB),
-        top=Side(style="thin", color=SLATE_SUB),
+        left=Side(style="thin", color=SLATE_HDR),
+        right=Side(style="thin", color=SLATE_HDR),
+        top=Side(style="thin", color=SLATE_HDR),
         bottom=Side(style="medium", color=theme["accent"]),
     )
     for col_i, (h_text, _, _) in enumerate(_DIRECTION_HEADERS, 1):
@@ -452,7 +515,7 @@ def _build_direction_sheet(
         empty_c.font = Font(name=FONT_FAMILY, size=11, italic=True, color=TEXT_MUTED)
         empty_c.alignment = Alignment(horizontal="center", vertical="center")
         _style_merged_row(ws, 5, 1, total_col, ZEBRA_ALT, CELL_BORDER)
-        ws.row_dimensions[5].height = 36
+        ws.row_dimensions[5].height = 38
     else:
         for idx, item in enumerate(items, 1):
             row_idx = header_row + idx
@@ -461,7 +524,9 @@ def _build_direction_sheet(
             sc_bg, sc_fg = _score_style(a["score"])
             zebra_bg = ZEBRA_ALT if idx % 2 == 0 else WHITE
             port_clean = _compact_excel_text(item["portfolio_display"])
-            verdict_str = f"{a['tier_emoji']} {a['tier_label']}\n• {', '.join(a['pros'][:2])}"
+            prog_clean = _format_programs_multiline(item)
+            pros_part = ", ".join(a["pros"][:2])
+            verdict_str = f"★ {a['tier_label']}\n+ {pros_part}\n→ {a['verdict']}"
 
             row_vals = [
                 idx,
@@ -472,7 +537,7 @@ def _build_direction_sheet(
                 item["full_name"],
                 item["phone_display"],
                 item["username_display"],
-                item["programs_display"],
+                prog_clean,
                 item["experience"],
                 item["education"],
                 item["age_range"],
@@ -528,14 +593,31 @@ def _build_direction_sheet(
                     c.fill = PatternFill("solid", fgColor=zebra_bg)
                     c.font = Font(name=FONT_FAMILY, size=10, color=TEXT_MUTED if col_i in (2, 3) else TEXT_MAIN)
 
-            ws.row_dimensions[row_idx].height = _calc_row_height(row_vals, _DIRECTION_HEADERS, min_height=30)
+            ws.row_dimensions[row_idx].height = _calc_row_height(row_vals, _DIRECTION_HEADERS, min_height=32)
+
+        # Pastki jami/o'rtacha qatori
+        footer_row = header_row + len(items) + 1
+        ws.row_dimensions[footer_row].height = 26
+        ws.merge_cells(start_row=footer_row, start_column=1, end_row=footer_row, end_column=4)
+        f_lbl = ws.cell(row=footer_row, column=1, value=f"JAMI: {len(items)} ta nomzod (Yangi: {new_cnt}, Suhbat: {acc_cnt}, Rad: {rej_cnt})")
+        f_lbl.font = Font(name=FONT_FAMILY, size=10, bold=True, color=NAVY_DARK)
+        f_lbl.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        f_sc = ws.cell(row=footer_row, column=5, value=f"{avg_sc}/100")
+        f_sc.font = Font(name=FONT_FAMILY, size=10, bold=True, color=theme["accent"])
+        f_sc.alignment = Alignment(horizontal="center", vertical="center")
+        ws.merge_cells(start_row=footer_row, start_column=6, end_row=footer_row, end_column=total_col)
+        f_tail = ws.cell(row=footer_row, column=6, value=f"O'rtacha ball: {avg_sc}/100  |  TOP nomzodlar (80+): {top_sc} ta")
+        f_tail.font = Font(name=FONT_FAMILY, size=10, italic=True, color=TEXT_MUTED)
+        f_tail.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        _style_merged_row(ws, footer_row, 1, total_col, FOOTER_BG, Border(left=THIN_SIDE, right=THIN_SIDE, top=ACCENT_BOTTOM, bottom=ACCENT_BOTTOM))
 
         ws.auto_filter.ref = f"A{header_row}:{last_col_letter}{header_row + len(items)}"
 
     for col_i, (_, width, _) in enumerate(_DIRECTION_HEADERS, 1):
         ws.column_dimensions[get_column_letter(col_i)].width = width
 
-    ws.freeze_panes = "A5"
+    # Yuqori sarlavhalar (1..4) va chapdagi №..F.I.O (A..F) ustunlari scroll qilganda qotib turadi
+    ws.freeze_panes = "G5"
 
 
 def export_applicants_to_excel(

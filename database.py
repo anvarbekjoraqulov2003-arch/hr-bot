@@ -3,6 +3,7 @@ import aiosqlite
 from typing import Dict, List, Optional, Any
 from config import DB_PATH
 from utils.normalizer import (
+    is_excluded_owner_name,
     normalize_direction,
     normalize_legacy_text,
     normalize_phone_e164,
@@ -108,6 +109,8 @@ async def init_db():
 
 
 async def add_applicant(data: Dict[str, Any]) -> int:
+    if is_excluded_owner_name(str(data.get("full_name", ""))):
+        return 0
     async with aiosqlite.connect(DB_PATH) as db:
         programs_skill_str = ""
         if isinstance(data.get("programs"), dict):
@@ -169,7 +172,7 @@ async def get_all_applicants() -> List[Dict[str, Any]]:
         db.row_factory = aiosqlite.Row
         async with db.execute("SELECT * FROM applicants ORDER BY id DESC") as cursor:
             rows = await cursor.fetchall()
-            return [dict(row) for row in rows]
+            return [dict(row) for row in rows if not is_excluded_owner_name(dict(row).get("full_name", ""))]
 
 async def get_applicant_by_id(applicant_id: int) -> Optional[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as db:
