@@ -54,7 +54,14 @@ def _match_score(text: str, mapping: Tuple[Tuple[str, float], ...], default: flo
 
 def score_applicant(raw_or_norm: Dict[str, Any]) -> Dict[str, Any]:
     """Nomzodni 100 ballik tizimda baholab, kuchli/zaif tomonlari va bot tavsiyasini chiqaradi."""
-    item = raw_or_norm if "programs_list" in raw_or_norm else normalize_applicant(raw_or_norm)
+    # FSM state dict ham "programs_list" (nomlar ro'yxati) saqlashi mumkin, shuning uchun
+    # haqiqiy normalize_applicant natijasini ishonchli maydonlar orqali tekshiramiz.
+    is_normalized = (
+        "phone_display" in raw_or_norm
+        and "sort_ts" in raw_or_norm
+        and all(isinstance(x, (tuple, list)) and len(x) == 3 for x in raw_or_norm.get("programs_list") or [])
+    )
+    item = dict(raw_or_norm) if is_normalized else normalize_applicant(raw_or_norm)
     direction = item["direction"]
     core_kws = _CORE_TOOL_KEYWORDS.get(direction, ())
 

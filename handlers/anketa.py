@@ -613,6 +613,7 @@ async def process_confirm(callback: types.CallbackQuery, state: FSMContext, bot:
     # HR admin yoki guruhga xabar yuborish
     summary = format_summary(data, applicant_id=applicant_id, submitted_at=now_tashkent_str(include_time=True))
     scored_payload = dict(data)
+    scored_payload.pop("programs_list", None)
     if isinstance(data.get("programs"), dict):
         scored_payload["programs_skill"] = ", ".join(f"{k}: {v}" for k, v in data["programs"].items())
     analysis = score_applicant(scored_payload)["analysis"]
@@ -661,8 +662,8 @@ async def process_confirm(callback: types.CallbackQuery, state: FSMContext, bot:
         for chat_id in target_chats:
             for idx, file_info in enumerate(portfolio_files, start=1):
                 caption = (
-                    f"📎 <b>#{applicant_id} {applicant_name}</b>\n"
-                    f"Portfolio fayli ({idx}/{len(portfolio_files)}): {file_info.get('file_name', 'Fayl')}"
+                    f"📎 <b>#{applicant_id} {html.escape(str(applicant_name))}</b>\n"
+                    f"Portfolio fayli ({idx}/{len(portfolio_files)}): {html.escape(str(file_info.get('file_name', 'Fayl')))}"
                 )
                 try:
                     if file_info["type"] == "document":
